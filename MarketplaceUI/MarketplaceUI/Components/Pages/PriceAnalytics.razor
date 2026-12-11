@@ -1,0 +1,103 @@
+@page "/analytics"
+@using MarketplaceUI.Client.Models
+@using MarketplaceUI.Client.Services
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+
+<PageTitle>Markedsinnsikt - Marketplace</PageTitle>
+<main class="content-width dashboard-page">
+    <p class="eyebrow">Ta et mer informert valg</p>
+    <h1>Markedsinnsikt</h1>
+    <p class="page-intro">Se hva som selger og hvordan prisene står seg. Estimatene er basert på fullførte salg, ikke garantier.</p>
+    @if (_error is not null) { <div class="notice notice-error">@_error</div> }
+    @if (_categories is null) { <p class="muted">Laster markedsdata...</p> }
+    else if (_categories.Count == 0) { <div class="empty-state"><h2>Ingen markedsdata ennå</h2><p>Statistikk vises etter hvert som annonser blir solgt.</p></div> }
+    else
+    {
+        <div class="analytics-toolbar">
+            <label for="category">Kategori</label>
+            <InputSelect id="category" class="form-control" @bind-Value="_selectedCategoryId" @bind-Value:after="LoadCategoryAsync">
+                @foreach (var category in _categories) { <option value="@category.CategoryId">@category.CategoryName</option> }
+            </InputSelect>
+        </div>
+        @if (_selected is not null)
+        {
+            <section class="stats-grid">
+                <article class="stat-card"><span>Aktive annonser</span><strong>@_selected.ActiveCount</strong><small>Tilgjengelig nå</small></article>
+                <article class="stat-card"><span>Solgte varer</span><strong>@_selected.SoldCount</strong><small>Fullførte salg i denne kategorien</small></article>
+                <article class="stat-card"><span>Gjennomsnittlig salgspris</span><strong>@Price(_selected.AverageSoldPrice)</strong><small>@ComparisonText(_selected)</small></article>
+                <article class="stat-card"><span>Typisk salgspris</span><strong>@Price(_selected.MedianSoldPrice)</strong><small>Medianen påvirkes mindre av uvanlige salg</small></article>
+                <article class="stat-card"><span>Salgsandel</span><strong>@_selected.SaleSharePercent.ToString("N0") %</strong><small>Andel av alle registrerte annonser som ble solgt</small></article>
+                <article class="stat-card"><span>Gjennomsnittlig salgstid</span><strong>@(_selected.AverageSaleTimeDays is double days ? $"{days:N0} dager" : "—")</strong><small>Målt fra annonsering til fullført salg</small></article>
+            </section>
+            <section class="insight-card">
+                <h2>Hva dette betyr</h2>
+                <p>@InsightText(_selected)</p>
+                @if (_selected.AverageDiscountPercent is decimal discount)
+                {
+                    <p>Solgte varer ble i snitt solgt @discount.ToString("N0") % under opprinnelig prisantydning. Gjennomsnittlig salgstid var @(_selected.AverageSaleTimeDays?.ToString("N0") ?? "—") dager.</p>
+                }
+                <p class="muted">Basert på @_selected.SoldCount fullførte salg. Data på kategorinivå kan kombinere ulike merker og modeller.</p>
+            </section>
+            <section class="category-overview">
+                <h2>Alle kategorier</h2>
+                @foreach (var category in _categories.OrderByDescending(x => x.SoldCount))
+                {
+                    var width = Math.Clamp(category.SoldCount * 100d / Math.Max(1, _categories.Max(x => x.SoldCount)), 4, 100);
+                    <button class="bar-row" @onclick="() => SelectCategory(category.CategoryId)">
+                        <span>@category.CategoryName</span><span class="bar-track"><span class="bar-fill" style="width:@($"{width:0}%")"></span></span><strong>@category.SoldCount solgt</strong>
+                    </button>
+                }
+            </section>
+        }
+    }
+</main>
+
+@code {
+    private List<CategoryStatisticsDto>? _categories;
+    private CategoryStatisticsDto? _selected;
+    private int _selectedCategoryId;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _categories = await Api.GetOverviewAsync();
+            if (_categories.Count > 0)
+            {
+                _selectedCategoryId = _categories[0].CategoryId;
+                _selected = await Api.GetStatisticsAsync(_selectedCategoryId);
+            }
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+    }
+
+    private async Task LoadCategoryAsync()
+    {
+        try { _selected = await Api.GetStatisticsAsync(_selectedCategoryId); _error = null; }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke laste kategoridata."; }
+    }
+
+    private async Task SelectCategory(int id)
+    {
+        _selectedCategoryId = id;
+        await LoadCategoryAsync();
+    }
+
+    private static string Price(decimal? value) => value is null ? "—" : $"{value.Value:N0} kr";
+    private static string ComparisonText(CategoryStatisticsDto stats) => stats.SoldCount switch
+    {
+        0 => "Ingen fullførte salg ennå",
+        < 3 => "Lite utvalg, tolk med forsiktighet",
+        _ => $"På tvers av {stats.SoldCount} fullførte salg"
+    };
+    private static string InsightText(CategoryStatisticsDto stats) => stats.SoldCount switch
+    {
+        0 => "Det er ingen fullførte salg i denne kategorien ennå, så vi kan ikke anslå en typisk pris.",
+        < 5 => $"Det er bare {stats.SoldCount} fullførte salg. Se på gjennomsnitt og median som grove anslag.",
+        _ => $"Et typisk fullført salg ligger rundt {Price(stats.MedianSoldPrice)}. Sammenlign tilstand og detaljer før du bestemmer hva som er rimelig."
+    };
+}

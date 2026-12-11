@@ -1,0 +1,31 @@
+﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+
+<dialog id="components-reconnect-modal" data-nosnippet>
+    <div class="components-reconnect-container">
+        <div class="components-rejoining-animation" aria-hidden="true">
+            <div></div>
+            <div></div>
+        </div>
+        <p class="components-reconnect-first-attempt-visible">
+            Kobler til serveren igjen...
+        </p>
+        <p class="components-reconnect-repeated-attempt-visible">
+            Tilkobling mislyktes... prøver igjen om <span id="components-seconds-to-next-attempt"></span> sekunder.
+        </p>
+        <p class="components-reconnect-failed-visible">
+            Kunne ikke koble til igjen.<br/>Prøv på nytt eller last inn siden på nytt.
+        </p>
+        <button id="components-reconnect-button" class="components-reconnect-failed-visible">
+            Prøv igjen
+        </button>
+        <p class="components-pause-visible">
+            Økten er satt på pause av serveren.
+        </p>
+        <p class="components-resume-failed-visible">
+            Kunne ikke gjenoppta økten.<br/>Prøv på nytt eller last inn siden på nytt.
+        </p>
+        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
+            Gjenoppta
+        </button>
+    </div>
+</dialog>

@@ -1,0 +1,100 @@
+@page "/listings/{Id:int}"
+@attribute [StreamRendering]
+@inject MarketplaceApiClient Api
+
+<PageTitle>@(_listing?.Title ?? "Annonse") - Marketplace</PageTitle>
+
+<main class="content-width detail-page">
+    <a class="text-link back-link" href="/">← Tilbake til annonser</a>
+    @if (_error is not null)
+    {
+        <div class="notice notice-error">@_error</div>
+    }
+    else if (_listing is null)
+    {
+        <p class="muted">Laster annonse...</p>
+    }
+    else
+    {
+        <div class="detail-grid">
+            <div class="detail-image">
+                @if (!string.IsNullOrWhiteSpace(_listing.ImageUrl))
+                {
+                    <img src="@_listing.ImageUrl" alt="@_listing.Title" />
+                }
+                else
+                {
+                    <span aria-hidden="true">✦</span>
+                }
+            </div>
+            <section class="detail-copy">
+                <p class="eyebrow">@_listing.Category.Name · @DisplayText.For(_listing.Condition)</p>
+                <h1>@_listing.Title</h1>
+                <p class="detail-price">@_listing.Price.ToString("N0") kr</p>
+                @if (_listing.PriceAssessment is { } assessment)
+                {
+                    <p class="assessment">Markedspris: <strong>@AssessmentText(assessment)</strong></p>
+                }
+                <p class="muted">@_listing.Description</p>
+                <p class="seller-line">Lagt ut av @_listing.SellerName · @_listing.CreatedDate.ToString("d. MMM yyyy")</p>
+                @if (_listing.Status == ListingStatus.Active)
+                {
+                    <ListingActions ListingId="_listing.Id" SellerId="@_listing.SellerId" @rendermode="InteractiveServer" />
+                }
+                else
+                {
+                    <div class="notice">Denne annonsen er @DisplayText.For(_listing.Status).ToLowerInvariant().</div>
+                }
+            </section>
+        </div>
+
+        <section class="history-section">
+            <h2>Prishistorikk</h2>
+            @if (_history.Count == 0)
+            {
+                <p class="muted">Prisen har ikke blitt endret.</p>
+            }
+            else
+            {
+                <ol class="history-list">
+                    @foreach (var change in _history)
+                    {
+                        <li><span>@change.ChangedDate.ToLocalTime().ToString("d. MMM yyyy")</span><span>@change.OldPrice.ToString("N0") → @change.NewPrice.ToString("N0") kr</span></li>
+                    }
+                </ol>
+            }
+        </section>
+    }
+</main>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private ListingDto? _listing;
+    private List<PriceChangeDto> _history = [];
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _listing = await Api.GetListingAsync(Id);
+            _history = await Api.GetPriceHistoryAsync(Id);
+        }
+        catch (MarketplaceApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Marketplace er midlertidig utilgjengelig. Prøv igjen om litt.";
+        }
+    }
+
+    private static string AssessmentText(PriceAssessment assessment) => assessment switch
+    {
+        PriceAssessment.Low => "under lignende salg",
+        PriceAssessment.Normal => "på linje med lignende salg",
+        PriceAssessment.High => "over lignende salg",
+        _ => "ikke nok salgsdata enda"
+    };
+}

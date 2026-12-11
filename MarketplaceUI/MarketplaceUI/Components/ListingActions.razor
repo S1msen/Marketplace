@@ -1,0 +1,108 @@
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<div class="listing-actions">
+    @if (!_ready)
+    {
+        <p class="muted">Logg inn for å lagre eller gi bud.</p>
+    }
+    else if (_user is null)
+    {
+        <a class="button button-primary" href="@($"/login?returnUrl=%2Flistings%2F{ListingId}")">Logg inn for å gi bud</a>
+    }
+    else if (_user.Id == SellerId)
+    {
+        <a class="button button-primary" href="@($"/offers?listingId={ListingId}")">Se bud</a>
+        <a class="button button-secondary" href="@($"/listings/{ListingId}/edit")">Rediger annonse</a>
+    }
+    else
+    {
+        <button class="button button-secondary" @onclick="ToggleFavorite">@(_favorite ? "Lagret i favoritter" : "♡ Lagre annonse")</button>
+        <EditForm Model="_offer" OnValidSubmit="SendOfferAsync" class="offer-form">
+            <label for="offer">Ditt bud</label>
+            <InputNumber id="offer" class="form-control" @bind-Value="_offer.Amount" />
+            <button class="button button-primary" type="submit">Gi bud</button>
+        </EditForm>
+    }
+    @if (_message is not null)
+    {
+        <p class="@(_failed ? "form-error" : "form-success")">@_message</p>
+    }
+</div>
+
+@code {
+    [Parameter] public int ListingId { get; set; }
+    [Parameter] public string SellerId { get; set; } = "";
+
+    private CurrentUserDto? _user;
+    private readonly OfferForm _offer = new();
+    private bool _ready;
+    private bool _favorite;
+    private bool _failed;
+    private string? _message;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _user = await Api.GetCurrentUserAsync();
+            _favorite = (await Api.GetFavoritesAsync()).Any(x => x.Listing.Id == ListingId);
+        }
+        catch (MarketplaceApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            _user = null;
+        }
+        catch (HttpRequestException)
+        {
+            _message = "Kunne ikke koble til Marketplace.";
+            _failed = true;
+        }
+        _ready = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleFavorite()
+    {
+        try
+        {
+            if (_favorite) await Api.RemoveFavoriteAsync(ListingId);
+            else await Api.AddFavoriteAsync(ListingId);
+            _favorite = !_favorite;
+            _failed = false;
+            _message = _favorite ? "Annonsen er lagret." : "Fjernet fra favoritter.";
+        }
+        catch (MarketplaceApiException ex)
+        {
+            _failed = true;
+            _message = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+            _message = "Fikk ikke kontakt med Marketplace. Favoritten ble ikke endret.";
+        }
+    }
+
+    private async Task SendOfferAsync()
+    {
+        try
+        {
+            await Api.CreateOfferAsync(ListingId, _offer.Amount);
+            _failed = false;
+            _message = "Budet ditt er sendt til selgeren.";
+        }
+        catch (MarketplaceApiException ex)
+        {
+            _failed = true;
+            _message = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+            _message = "Fikk ikke kontakt med Marketplace. Budet ble ikke sendt.";
+        }
+    }
+
+    private sealed class OfferForm { public int Amount { get; set; } }
+}

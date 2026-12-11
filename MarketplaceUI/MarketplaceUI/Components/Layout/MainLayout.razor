@@ -1,0 +1,24 @@
+﻿@inherits LayoutComponentBase
+
+<header class="site-header">
+    <div class="header-inner">
+        <a class="brand" href="/"><span class="brand-mark">M</span> Marketplace</a>
+        <nav class="main-nav" aria-label="Hovednavigasjon">
+            <a href="/">Utforsk</a>
+            <a href="/analytics">Markedsinnsikt</a>
+            <a href="/listings/new">Selg noe</a>
+        </nav>
+        <AccountMenu @rendermode="InteractiveServer" />
+    </div>
+    <div class="mobile-links">
+        <a href="/">Utforsk</a><a href="/analytics">Innsikt</a><a href="/listings/new">Selg noe</a>
+    </div>
+</header>
+<div class="page-content">@Body</div>
+<footer class="site-footer"><span>Marketplace</span></footer>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Det har oppstått en uventet feil.
+    <a href="." class="reload">Last inn på nytt</a>
+    <span class="dismiss">🗙</span>
+</div>

@@ -1,0 +1,86 @@
+@page "/admin/categories"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+
+<PageTitle>Administrer kategorier - Marketplace</PageTitle>
+<main class="content-width dashboard-page">
+    <h1>Kategorier</h1>
+    @if (_error is not null) { <div class="notice notice-error">@_error</div> }
+    @if (_forbidden) { <div class="notice notice-error">Kategoriadministrasjon er kun tilgjengelig for administratorer.</div> }
+    else if (_categories is null) { <p class="muted">Laster kategorier...</p> }
+    else
+    {
+        <form class="inline-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+            <label for="new-category">Ny kategori</label><InputText id="new-category" class="form-control" @bind-Value="_newName" />
+            <button class="button button-primary" type="submit">Legg til kategori</button>
+        </form>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Kategori</th><th>Handlinger</th></tr></thead><tbody>
+        @foreach (var category in _categories)
+        {
+            <tr><td><input class="form-control category-input" @bind="_categoryNames[category.Id]" /></td><td class="action-cell"><button class="link-button" @onclick="() => UpdateAsync(category)">Lagre</button><button class="link-button" @onclick="() => DeleteAsync(category.Id)">Slett</button></td></tr>
+        }
+        </tbody></table></div>
+    }
+    @if (_message is not null) { <p class="form-success">@_message</p> }
+</main>
+
+@code {
+    private List<CategoryDto>? _categories;
+    private readonly Dictionary<int, string> _categoryNames = [];
+    private string _newName = "";
+    private string? _error;
+    private string? _message;
+    private bool _forbidden;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = await Api.GetCurrentUserAsync();
+            _forbidden = !user.Roles.Contains("Admin");
+            if (!_forbidden) await LoadAsync();
+        }
+        catch (MarketplaceApiException ex)
+        {
+            _error = ex.Message;
+            _forbidden = true;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Kunne ikke koble til Marketplace.";
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _categories = await Api.GetCategoriesAsync();
+            _categoryNames.Clear();
+            foreach (var category in _categories) _categoryNames[category.Id] = category.Name;
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+    }
+
+    private async Task CreateAsync()
+    {
+        try { await Api.CreateCategoryAsync(_newName); _newName = ""; _message = "Kategori opprettet."; _error = null; await LoadAsync(); }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Kategorien ble ikke opprettet."; }
+    }
+
+    private async Task UpdateAsync(CategoryDto category)
+    {
+        try { await Api.UpdateCategoryAsync(category.Id, _categoryNames[category.Id]); _message = "Kategori oppdatert."; _error = null; }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Kategorien ble ikke oppdatert."; }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        try { await Api.DeleteCategoryAsync(id); _categories!.RemoveAll(x => x.Id == id); _message = "Kategori slettet."; _error = null; }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Kategorien ble ikke slettet."; }
+    }
+}

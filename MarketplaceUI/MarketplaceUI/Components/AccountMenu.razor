@@ -1,0 +1,41 @@
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<div class="account-menu">
+    @if (_user is null)
+    {
+        <a class="text-link" href="/login">Logg inn</a>
+        <a class="button button-primary button-small" href="/register">Bli medlem</a>
+    }
+    else
+    {
+        <span class="account-name">Hei, @_user.FullName</span>
+        <a class="text-link" href="/my-listings">Min annonser</a>
+        <a class="text-link" href="/offers">Mine bud</a>
+        <a class="text-link" href="/favorites">Lagret</a>
+        @if (_user.Roles.Contains("Admin")) { <a class="text-link" href="/admin/categories">Admin</a> }
+        <button class="button button-quiet" @onclick="LogoutAsync">Logg ut</button>
+    }
+</div>
+@if (_error is not null) { <span class="form-error">@_error</span> }
+
+@code {
+    private CurrentUserDto? _user;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { _user = await Api.GetCurrentUserAsync(); }
+        catch (MarketplaceApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized) { }
+        catch (HttpRequestException) { _error = "Kontostatus er utilgjengelig."; }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LogoutAsync()
+    {
+        await Api.LogoutAsync();
+        _user = null;
+        Navigation.NavigateTo("/");
+    }
+}

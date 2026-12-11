@@ -1,0 +1,73 @@
+@page "/offers"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+
+<PageTitle>Bud - Marketplace</PageTitle>
+<main class="content-width dashboard-page">
+    <h1>@(ListingId is null ? "Mine bud" : "Bud på annonsen din")</h1>
+    @if (_error is not null) { <div class="notice notice-error">@_error <a href="/login">Logg inn</a></div> }
+    else if (_offers is null) { <p class="muted">Laster bud...</p> }
+    else if (_offers.Count == 0) { <div class="empty-state"><h2>Ingen bud ennå</h2><p>Når et bud kommer inn, finner du det her.</p></div> }
+    else
+    {
+        <div class="offer-list">
+            @foreach (var offer in _offers)
+            {
+                <article class="offer-card">
+                    <div><p class="eyebrow">@DisplayText.For(offer.Status) · @offer.CreatedDate.ToLocalTime().ToString("d. MMM yyyy")</p><h2><a href="/listings/@offer.ListingId">@offer.ListingTitle</a></h2><p class="price">@offer.Amount.ToString("N0") kr</p></div>
+                    @if (ListingId is not null && offer.Status == OfferStatus.Pending)
+                    {
+                        <div class="inline-actions"><button class="button button-primary" @onclick="() => TransitionAsync(offer.Id, true)">Godta bud</button><button class="button button-secondary" @onclick="() => TransitionAsync(offer.Id, false)">Avslå</button></div>
+                    }
+                    else if (ListingId is null && offer.Status == OfferStatus.Pending)
+                    { 
+                        <button class="button button-secondary" @onclick="() => WithdrawAsync(offer.Id)">Trekk bud</button>
+                    }
+                </article>
+            }
+        </div>
+    }
+    @if (_message is not null) { <p class="form-success">@_message</p> }
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "listingId")] public int? ListingId { get; set; }
+    private List<OfferDto>? _offers;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _offers = ListingId is int listingId ? await Api.GetOffersForListingAsync(listingId) : await Api.GetMyOffersAsync();
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+    }
+
+    private async Task TransitionAsync(int id, bool accept)
+    {
+        try
+        {
+            if (accept) await Api.AcceptOfferAsync(id);
+            else await Api.RejectOfferAsync(id);
+            _message = accept ? "Bud godtatt. Annonsen er nå markert som solgt." : "Bud avslått.";
+            await RefreshAsync();
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Budet ble ikke endret."; }
+    }
+
+    private async Task WithdrawAsync(int id)
+    {
+        try { await Api.WithdrawOfferAsync(id); _message = "Bud trukket."; await RefreshAsync(); }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Budet ble ikke trukket."; }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _offers = ListingId is int listingId ? await Api.GetOffersForListingAsync(listingId) : await Api.GetMyOffersAsync();
+    }
+}

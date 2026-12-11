@@ -1,0 +1,58 @@
+@page "/register"
+@using System.ComponentModel.DataAnnotations
+@rendermode InteractiveServer
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Bli medlem - Marketplace</PageTitle>
+<main class="auth-page">
+    <section class="auth-card">
+        <h1>Opprett en konto</h1>
+        <EditForm Model="_form" OnValidSubmit="RegisterAsync">
+            <DataAnnotationsValidator />
+            <div class="field"><label for="name">Fullt navn</label><InputText id="name" class="form-control" @bind-Value="_form.FullName" /><ValidationMessage For="() => _form.FullName" /></div>
+            <div class="field"><label for="email">E-post</label><InputText id="email" type="email" class="form-control" @bind-Value="_form.Email" /><ValidationMessage For="() => _form.Email" /></div>
+            <div class="field"><label for="password">Passord</label><InputText id="password" type="password" class="form-control" @bind-Value="_form.Password" /><ValidationMessage For="() => _form.Password" /></div>
+            <button class="button button-primary button-wide" type="submit" disabled="@_busy">@(_busy ? "Oppretter konto..." : "Opprett konto")</button>
+        </EditForm>
+        @if (_error is not null) { <div class="notice notice-error">@_error</div> }
+        <p class="auth-foot">Allerede medlem? <a href="/login">Logg inn</a></p>
+    </section>
+</main>
+
+@code {
+    private readonly RegisterForm _form = new();
+    private bool _busy;
+    private string? _error;
+
+    private async Task RegisterAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.RegisterAsync(new RegisterRequest(_form.Email, _form.Password, _form.FullName));
+            Navigation.NavigateTo("/my-listings", forceLoad: true);
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace. Prøv igjen."; }
+        finally { _busy = false; }
+    }
+
+    private sealed class RegisterForm
+    {
+        [Required(ErrorMessage = "Skriv inn fullt navn.")]
+        [StringLength(256, ErrorMessage = "Fullt navn kan ikke være lengre enn 256 tegn.")]
+        public string FullName { get; set; } = "";
+
+        [Required(ErrorMessage = "Skriv inn e-postadressen din.")]
+        [EmailAddress(ErrorMessage = "Skriv inn en gyldig e-postadresse.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Skriv inn et passord.")]
+        [MinLength(6, ErrorMessage = "Passordet må inneholde minst 6 tegn.")]
+        [RegularExpression(@"(?s)^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).*$",
+            ErrorMessage = "Passordet må inneholde en stor bokstav, en liten bokstav, et tall og et spesialtegn.")]
+        public string Password { get; set; } = "";
+    }
+}

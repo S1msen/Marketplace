@@ -1,0 +1,48 @@
+@page "/my-listings"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Mine annonser - Marketplace</PageTitle>
+<main class="content-width dashboard-page">
+    <div class="section-heading"><div><h1>Mine annonser</h1></div><a class="button button-primary" href="/listings/new">+ Ny annonse</a></div>
+    @if (_error is not null) { <div class="notice notice-error">@_error <a href="/login">Logg inn</a></div> }
+    else if (_listings is null) { <p class="muted">Laster annonsene dine...</p> }
+    else if (_listings.Count == 0) { <div class="empty-state"><h2>Salgshistorien din starter her</h2><p>Legg ut din første annonse for å nå kjøpere i nærheten.</p><a class="button button-primary" href="/listings/new">Lag en annonse</a></div> }
+    else
+    {
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Annonse</th><th>Pris</th><th>Status</th><th>Bud</th><th>Handlinger</th></tr></thead><tbody>
+        @foreach (var listing in _listings)
+        {
+            <tr><td><a href="/listings/@listing.Id">@listing.Title</a><small>@listing.Category.Name</small></td><td>@listing.Price.ToString("N0") kr</td><td><span class="status">@DisplayText.For(listing.Status)</span></td><td>@listing.OfferCount</td>
+                <td class="action-cell"><a href="/offers?listingId=@listing.Id">Bud</a>@if (listing.Status == ListingStatus.Active) { <a href="/listings/@listing.Id/edit">Rediger</a><button class="link-button" @onclick="() => RemoveAsync(listing.Id)">Fjern</button> }</td></tr>
+        }
+        </tbody></table></div>
+    }
+    @if (_message is not null) { <p class="form-success">@_message</p> }
+</main>
+
+@code {
+    private List<ListingDto>? _listings;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _listings = await Api.GetMyListingsAsync(); }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+    }
+
+    private async Task RemoveAsync(int id)
+    {
+        try
+        {
+            await Api.RemoveListingAsync(id);
+            _listings!.RemoveAll(x => x.Id == id);
+            _message = "Annonsen er fjernet.";
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Annonsen ble ikke fjernet."; }
+    }
+}

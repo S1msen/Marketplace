@@ -1,0 +1,136 @@
+﻿@page "/"
+@attribute [StreamRendering]
+@inject MarketplaceApiClient Api
+
+<PageTitle>Marketplace</PageTitle>
+
+<section class="hero">
+    <h1>Finn noe <span>verdt å beholde.</span></h1>
+    <p>Oppdag skjulte skatter fra folk i nærmiljøet ditt.</p>
+    <form method="get" action="/" class="search-panel">
+        <input id="search" name="Search" value="@Search" placeholder="Søk etter sykkel, sofa eller stol" />
+        <select name="CategoryId" aria-label="Kategori">
+            <option value="">Alle kategorier</option>
+            @foreach (var category in _categories)
+            {
+                <option value="@category.Id" selected="@(CategoryId == category.Id.ToString())">@category.Name</option>
+            }
+        </select>
+        <select name="Sort" aria-label="Sorter annonser">
+            <option value="newest" selected="@(Sort == "newest")">Nyeste først</option>
+            <option value="price_asc" selected="@(Sort == "price_asc")">Pris: lav til høy</option>
+            <option value="price_desc" selected="@(Sort == "price_desc")">Pris: høy til lav</option>
+        </select>
+        <select name="Condition" aria-label="Tilstand">
+            <option value="">Alle tilstander</option>
+            @foreach (var condition in Enum.GetValues<Condition>())
+            {
+                <option value="@condition" selected="@IsSelectedCondition(condition)">@DisplayText.For(condition)</option>
+            }
+        </select>
+        <input type="number" min="1" name="MinPrice" value="@MinPrice" aria-label="Minimumspris" placeholder="Min. pris" />
+        <input type="number" min="1" name="MaxPrice" value="@MaxPrice" aria-label="Maksimumspris" placeholder="Maks. pris" />
+        <button class="button button-primary" type="submit">Søk</button>
+    </form>
+</section>
+
+<main class="content-width">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Marketplace</p>
+            <h2>@(string.IsNullOrWhiteSpace(Search) ? "Nylig lagt ut" : $"Resultater for «{Search}»")</h2>
+        </div>
+        <a class="text-link" href="/listings/new">Selg noe <span aria-hidden="true">→</span></a>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="notice notice-error">@_error</div>
+    }
+    else if (_listings is null)
+    {
+        <p class="muted">Laster annonser...</p>
+    }
+    else if (_listings.Count == 0)
+    {
+        <div class="empty-state"><h3>Fant ingen annonser</h3><p>Prøv et annet søk eller fjern filtrene.</p></div>
+    }
+    else
+    {
+        <div class="listing-grid">
+            @foreach (var listing in _listings)
+            {
+                <a class="listing-card" href="/listings/@listing.Id">
+                    <div class="listing-image">
+                        @if (!string.IsNullOrWhiteSpace(listing.ImageUrl))
+                        {
+                            <img src="@listing.ImageUrl" alt="@listing.Title" loading="lazy" />
+                        }
+                        else
+                        {
+                            <span aria-hidden="true">✦</span>
+                        }
+                    </div>
+                    <div class="listing-card-body">
+                        <div class="card-meta"><span>@listing.Category.Name</span><span>@DisplayText.For(listing.Condition)</span></div>
+                        <h3>@listing.Title</h3>
+                        <p class="price">@listing.Price.ToString("N0") kr</p>
+                        <p class="muted">Lagt ut av @listing.SellerName</p>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "Search")]
+    public string? Search { get; set; }
+
+    [SupplyParameterFromQuery(Name = "CategoryId")]
+    public string? CategoryId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "Condition")]
+    public string? Condition { get; set; }
+
+    [SupplyParameterFromQuery(Name = "MinPrice")]
+    public string? MinPrice { get; set; }
+
+    [SupplyParameterFromQuery(Name = "MaxPrice")]
+    public string? MaxPrice { get; set; }
+
+    [SupplyParameterFromQuery(Name = "Sort")]
+    public string Sort { get; set; } = "newest";
+
+    private List<CategoryDto> _categories = [];
+    private List<ListingDto>? _listings;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _categories = await Api.GetCategoriesAsync();
+            Condition? condition = Enum.TryParse<Condition>(Condition, true, out var selectedCondition)
+                ? selectedCondition
+                : null;
+            _listings = await Api.SearchListingsAsync(new ListingQuery(Search,
+                int.TryParse(CategoryId, out var categoryId) ? categoryId : null,
+                condition,
+                int.TryParse(MinPrice, out var minPrice) ? minPrice : null,
+                int.TryParse(MaxPrice, out var maxPrice) ? maxPrice : null,
+                Sort));
+        }
+        catch (MarketplaceApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Marketplace er midlertidig utilgjengelig. Prøv igjen om litt.";
+        }
+    }
+
+    private bool IsSelectedCondition(Condition condition) =>
+        Enum.TryParse<Condition>(Condition, true, out var selected) && selected == condition;
+}

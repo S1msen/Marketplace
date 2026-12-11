@@ -1,0 +1,130 @@
+@page "/listings/new"
+@page "/listings/{Id:int}/edit"
+@using System.ComponentModel.DataAnnotations
+@using MarketplaceUI.Client.Models
+@using MarketplaceUI.Client.Services
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "Ny annonse" : "Rediger annonse") - Marketplace</PageTitle>
+<main class="content-width editor-page">
+    <p class="eyebrow">Fortell historien om tingen din</p>
+    <h1>@(Id is null ? "Lag en annonse" : "Rediger annonsen din")</h1>
+    <p class="page-intro">Tydelige detaljer hjelper riktig kjøper å finne deg. Prisforslaget er basert på fullførte salg i samme kategori.</p>
+    @if (_error is not null) { <div class="notice notice-error">@_error</div> }
+    @if (_loading) { <p class="muted">Klargjør annonsen din...</p> }
+    else if (_categories is not null)
+    {
+        <div class="editor-grid">
+            <EditForm Model="_form" OnValidSubmit="SaveAsync" class="editor-form">
+                <DataAnnotationsValidator />
+                <div class="field"><label for="title">Tittel</label><InputText id="title" class="form-control" maxlength="100" @bind-Value="_form.Title" /><ValidationMessage For="() => _form.Title" /></div>
+                <div class="field"><label for="description">Beskrivelse</label><InputTextArea id="description" class="form-control" rows="5" maxlength="2000" @bind-Value="_form.Description" /><ValidationMessage For="() => _form.Description" /></div>
+                <div class="field-row">
+                    <div class="field"><label for="price">Prisantydning (kr)</label><InputNumber id="price" class="form-control" min="1" ParsingErrorMessage="Prisen må være et helt tall." @bind-Value="_form.Price" /><ValidationMessage For="() => _form.Price" /></div>
+                    <div class="field"><label for="condition">Tilstand</label><InputSelect id="condition" class="form-control" @bind-Value="_form.Condition" @bind-Value:after="LoadSuggestionAsync"><option value="">Velg tilstand</option>@foreach (var condition in Enum.GetValues<Condition>()) { <option value="@condition">@DisplayText.For(condition)</option> }</InputSelect><ValidationMessage For="() => _form.Condition" /></div>
+                </div>
+                <div class="field"><label for="category">Kategori</label><InputSelect id="category" class="form-control" @bind-Value="_form.CategoryId" @bind-Value:after="LoadSuggestionAsync"><option value="0">Velg kategori</option>@foreach (var category in _categories) { <option value="@category.Id">@category.Name</option> }</InputSelect><ValidationMessage For="() => _form.CategoryId" /></div>
+                <div class="field"><label for="image">Bilde-URL <span class="muted">(valgfritt)</span></label><InputText id="image" type="url" class="form-control" @bind-Value="_form.ImageUrl" /><ValidationMessage For="() => _form.ImageUrl" /></div>
+                <button class="button button-primary" type="submit" disabled="@_saving">@(_saving ? "Lagrer..." : "Publiser annonse")</button>
+            </EditForm>
+            <aside class="suggestion-card">
+                <p class="eyebrow">Prisforslag</p><h2>Et nyttig utgangspunkt</h2>
+                @if (_suggesting) { <p class="muted">Sjekker lignende salg...</p> }
+                else if (_suggestion?.SuggestedPrice is decimal suggested)
+                {
+                    <strong class="suggested-price">@suggested.ToString("N0") kr</strong>
+                    <p>Foreslått for en ting i denne tilstanden, basert på @_suggestion.SampleCount fullførte salg.</p>
+                    <button class="button button-secondary" @onclick="() => _form.Price = (int)suggested">Bruk foreslått pris</button>
+                }
+                else if (_suggestion is not null)
+                {
+                    <p>Ikke nok fullførte salg ennå (@_suggestion.SampleCount tilgjengelig; minst 3 trengs). Velg en pris basert på detaljene til tingen din.</p>
+                }
+                else { <p class="muted">Velg kategori og tilstand for å se prisforslag.</p> }
+                <p class="small-print">Dette er et estimat, ikke en verdivurdering eller garantert salgspris.</p>
+            </aside>
+        </div>
+    }
+</main>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private List<CategoryDto>? _categories;
+    private readonly ListingForm _form = new();
+    private PriceSuggestionDto? _suggestion;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _suggesting;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _categories = await Api.GetCategoriesAsync();
+            if (Id is int listingId)
+            {
+                var listing = await Api.GetListingAsync(listingId);
+                _form.Title = listing.Title;
+                _form.Description = listing.Description ?? "";
+                _form.Price = listing.Price;
+                _form.Condition = listing.Condition;
+                _form.CategoryId = listing.Category.Id;
+                _form.ImageUrl = listing.ImageUrl;
+                await LoadSuggestionAsync();
+            }
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadSuggestionAsync()
+    {
+        _suggestion = null;
+        if (_form.CategoryId < 1 || _form.Condition is null) return;
+        _suggesting = true;
+        try { _suggestion = await Api.GetPriceSuggestionAsync(_form.CategoryId, _form.Condition.Value); }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke laste prisforslag."; }
+        finally { _suggesting = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        var request = new ListingWriteRequest(_form.Title.Trim(), _form.Description, _form.Price,
+            _form.Condition, string.IsNullOrWhiteSpace(_form.ImageUrl) ? null : _form.ImageUrl, _form.CategoryId);
+        try
+        {
+            if (Id is int id) await Api.UpdateListingAsync(id, request);
+            else await Api.CreateListingAsync(request);
+            Navigation.NavigateTo("/my-listings");
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke lagre annonsen din."; }
+        finally { _saving = false; }
+    }
+
+    private sealed class ListingForm
+    {
+        [Required(ErrorMessage = "Skriv inn en tittel.")]
+        [StringLength(100, ErrorMessage = "Tittelen kan ikke være lengre enn 100 tegn.")]
+        public string Title { get; set; } = "";
+        [StringLength(2000, ErrorMessage = "Beskrivelsen kan ikke være lengre enn 2 000 tegn.")]
+        public string Description { get; set; } = "";
+        [Range(1, int.MaxValue, ErrorMessage = "Skriv inn en pris mellom 1 og 2 147 483 647.")]
+        public int Price { get; set; }
+        [Required(ErrorMessage = "Velg en tilstand.")]
+        [EnumDataType(typeof(Condition), ErrorMessage = "Velg en gyldig tilstand.")]
+        public Condition? Condition { get; set; }
+        [Range(1, int.MaxValue, ErrorMessage = "Velg en kategori.")]
+        public int CategoryId { get; set; }
+        [Url(ErrorMessage = "Skriv inn en gyldig bilde-URL.")]
+        [StringLength(500, ErrorMessage = "Bilde-URL-en kan ikke være lengre enn 500 tegn.")]
+        public string? ImageUrl { get; set; }
+    }
+}

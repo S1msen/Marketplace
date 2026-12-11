@@ -1,0 +1,44 @@
+@page "/favorites"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject MarketplaceApiClient Api
+
+<PageTitle>Lagrede annonser - Marketplace</PageTitle>
+<main class="content-width dashboard-page">
+    <h1>Lagrede annonser</h1>
+    @if (_error is not null) { <div class="notice notice-error">@_error <a href="/login">Logg inn</a></div> }
+    else if (_favorites is null) { <p class="muted">Laster lagrede annonser...</p> }
+    else if (_favorites.Count == 0) { <div class="empty-state"><h2>Ingenting lagret ennå</h2><p>Lagre annonser du liker og sammenlign favorittene dine her.</p><a class="button button-primary" href="/">Utforsk annonser</a></div> }
+    else
+    {
+        <div class="listing-grid">
+        @foreach (var favorite in _favorites)
+        {
+            <article class="listing-card">
+                <a href="/listings/@favorite.Listing.Id"><div class="listing-image">@if (!string.IsNullOrWhiteSpace(favorite.Listing.ImageUrl)) { <img src="@favorite.Listing.ImageUrl" alt="@favorite.Listing.Title" /> } else { <span>✦</span> }</div><div class="listing-card-body"><h2>@favorite.Listing.Title</h2><p class="price">@favorite.Listing.Price.ToString("N0") kr</p></div></a>
+                <button class="link-button remove-favorite" @onclick="() => RemoveAsync(favorite.Listing.Id)">Fjern fra lagrede</button>
+            </article>
+        }
+        </div>
+    }
+    @if (_message is not null) { <p class="form-success">@_message</p> }
+</main>
+
+@code {
+    private List<FavoriteDto>? _favorites;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _favorites = await Api.GetFavoritesAsync(); }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace."; }
+    }
+
+    private async Task RemoveAsync(int id)
+    {
+        try { await Api.RemoveFavoriteAsync(id); _favorites!.RemoveAll(x => x.Listing.Id == id); _message = "Fjernet fra lagrede annonser."; }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Fikk ikke kontakt med Marketplace. Den lagrede annonsen ble ikke endret."; }
+    }
+}

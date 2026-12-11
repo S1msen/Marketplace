@@ -1,0 +1,60 @@
+@page "/login"
+@using System.ComponentModel.DataAnnotations
+@rendermode InteractiveServer
+@inject MarketplaceApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Logg inn - Marketplace</PageTitle>
+<main class="auth-page">
+    <section class="auth-card">
+        <p class="eyebrow">Velkommen tilbake</p>
+        <h1>Logg inn</h1>
+        <p class="muted">Fortsett der du slapp.</p>
+        <EditForm Model="_form" OnValidSubmit="SignInAsync">
+            <DataAnnotationsValidator />
+            <div class="field"><label for="email">E-post</label><InputText id="email" type="email" class="form-control" @bind-Value="_form.Email" /><ValidationMessage For="() => _form.Email" /></div>
+            <div class="field"><label for="password">Passord</label><InputText id="password" type="password" class="form-control" @bind-Value="_form.Password" /><ValidationMessage For="() => _form.Password" /></div>
+            <button class="button button-primary button-wide" type="submit" disabled="@_busy">@(_busy ? "Logger inn..." : "Logg inn")</button>
+        </EditForm>
+        @if (_error is not null) { <div class="notice notice-error">@_error</div> }
+        <p class="auth-foot">Ny her? <a href="/register">Opprett en konto</a></p>
+    </section>
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+    private readonly LoginForm _form = new();
+    private bool _busy;
+    private string? _error;
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.LoginAsync(_form.Email, _form.Password);
+            Navigation.NavigateTo(IsLocalReturnUrl(ReturnUrl) ? ReturnUrl! : "/my-listings", forceLoad: true);
+        }
+        catch (MarketplaceApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            _error = "Kunne ikke logge inn. Sjekk e-post og passord og prøv igjen.";
+        }
+        catch (MarketplaceApiException ex) { _error = ex.Message; }
+        catch (HttpRequestException) { _error = "Kunne ikke koble til Marketplace. Prøv igjen."; }
+        finally { _busy = false; }
+    }
+
+    private static bool IsLocalReturnUrl(string? url) => !string.IsNullOrWhiteSpace(url) &&
+        url.StartsWith('/') && !url.StartsWith("//") && !url.Contains('\\');
+
+    private sealed class LoginForm
+    {
+        [Required(ErrorMessage = "Skriv inn e-postadressen din.")]
+        [EmailAddress(ErrorMessage = "Skriv inn en gyldig e-postadresse.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Skriv inn passordet ditt.")]
+        public string Password { get; set; } = "";
+    }
+}
